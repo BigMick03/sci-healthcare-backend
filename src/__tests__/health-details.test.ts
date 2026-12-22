@@ -440,5 +440,188 @@ describe('GET /health/details', () => {
       updatedAt: null,
       error: null,
     });
+
+    const indexerRes = await app.inject({
+      method: 'GET',
+      url: '/v1/indexer',
+      headers: { 'x-forwarded-for': nextIp() },
+    });
+    expect(indexerRes.statusCode).toBe(200);
+    expect(indexerRes.json()).toMatchObject({
+      lastLedger: 0,
+      latestLedger: 1000,
+      lagLedgers: 1000,
+      paused: false,
+      gap: false,
+      gapOldestLedger: null,
+      updatedAt: null,
+    });
+
+    const readyRes = await app.inject({
+      method: 'GET',
+      url: '/v1/ready',
+      headers: { 'x-forwarded-for': nextIp() },
+    });
+    expect(readyRes.statusCode).toBe(200);
+    expect(readyRes.json().checks).toMatchObject({
+      indexedLedger: null,
+      lagLedgers: null,
+      paused: false,
+      indexer: 'ok',
+    });
+  });
+
+  it('excludes reversed timestamps from funnel and dispute median calculations', async () => {
+    const providerAddress = 'GHEALTHDETAILPROVIDER11111111111111111111111111111111111';
+    const funder = 'GHEALTHDETAILFUNDER1111111111111111111111111111111111111';
+    const now = new Date('2026-10-10T12:00:00Z');
+    const earlier = new Date('2026-10-10T10:00:00Z');
+
+    await prisma.receipt.deleteMany({ where: { providerAddress } });
+    await prisma.voucher.deleteMany({ where: { providerAddress } });
+    await prisma.provider.deleteMany({ where: { address: providerAddress } });
+
+    await prisma.provider.create({
+      data: {
+        address: providerAddress,
+        name: 'Reversed Clock Clinic',
+        country: 'KE',
+        status: 'Active',
+        registeredAt: earlier,
+      },
+    });
+    await prisma.voucher.createMany({
+      data: [
+        {
+          id: 'hd-rev-1',
+          seq: 900001n,
+          funder,
+          beneficiaryRef: 'a'.repeat(64),
+          providerAddress,
+          serviceCode: 101,
+          amount: '1000',
+          status: 'Disputed',
+          createdAt: now,
+          expiresAt: new Date('2026-11-10T12:00:00Z'),
+          claimedAt: earlier,
+          attestedAt: null,
+          disputeReason: 1,
+          disputeOutcome: 'Funder',
+          disputeResolvedAt: earlier,
+        },
+        {
+          id: 'hd-rev-2',
+          seq: 900002n,
+          funder,
+          beneficiaryRef: 'b'.repeat(64),
+          providerAddress,
+          serviceCode: 101,
+          amount: '1000',
+          status: 'Settled',
+          createdAt: earlier,
+          expiresAt: new Date('2026-11-10T12:00:00Z'),
+          claimedAt: now,
+          attestedAt: earlier,
+          disputeReason: 2,
+          disputeOutcome: 'Provider',
+          disputeResolvedAt: new Date('2026-10-10T16:00:00Z'),
+        },
+      ],
+    });
+    await prisma.receipt.create({
+      data: {
+        voucherId: 'hd-rev-2',
+        beneficiaryRef: 'b'.repeat(64),
+        providerAddress,
+        serviceCode: 101,
+        amount: '1000',
+        settledAt: new Date('2026-10-10T08:00:00Z'),
+      },
+    });
+
+    try {
+      const funnelRes = await app.inject({
+        method: 'GET',
+        url: `/v1/stats/funnel?clinic=${providerAddress}`,
+        headers: { 'x-forwarded-for': nextIp() },
+      });
+      expect(funnelRes.statusCode).toBe(200);
+      expect(funnelRes.json().medianHours).toEqual({
+        fundedToClaimed: 2,
+        claimedToAttested: null,
+        attestedToSettled: null,
+      });
+
+      const disputeRes = await app.inject({
+        method: 'GET',
+        url: '/v1/stats/disputes',
+        headers: { 'x-forwarded-for': nextIp() },
+      });
+      expect(disputeRes.statusCode).toBe(200);
+      expect(disputeRes.json().count).toBeGreaterThanOrEqual(2);
+    } finally {
+      await prisma.receipt.deleteMany({ where: { providerAddress } });
+      await prisma.voucher.deleteMany({ where: { providerAddress } });
+      await prisma.provider.deleteMany({ where: { address: providerAddress } });
+    }
+  });
+
+  it('reports webhooks as disabled on /health/details and /ready when no endpoints are configured', async () => {
+    const savedUrls = process.env.WEBHOOK_URLS;
+    const savedEndpoints = process.env.WEBHOOK_ENDPOINTS;
+    process.env.WEBHOOK_URLS = '';
+    process.env.WEBHOOK_ENDPOINTS = '';
+    vi.resetModules();
+
+    let disabledApp: FastifyInstance | undefined;
+    try {
+      const [{ buildApp: buildDisabledApp }, { prisma: disabledPrisma }, { server: disabledRpc }] =
+        await Promise.all([
+          import('../app.js'),
+          import('../db.js'),
+          import('../stellar/client.js'),
+        ]);
+      disabledApp = await buildDisabledApp({ logger: false });
+      await disabledApp.ready();
+
+      vi.spyOn(disabledRpc, 'getLatestLedger').mockResolvedValue({ sequence: 1000 } as never);
+
+      const okRes = await disabledApp.inject({ method: 'GET', url: '/v1/health/details' });
+      expect(okRes.statusCode).toBe(200);
+      expect(okRes.json().dependencies.webhooks).toMatchObject({
+        status: 'disabled',
+        enabled: false,
+        error: null,
+      });
+
+      const readyRes = await disabledApp.inject({ method: 'GET', url: '/v1/ready' });
+      expect(readyRes.statusCode).toBe(200);
+      expect(readyRes.json().checks.webhooks).toMatchObject({
+        state: 'disabled',
+        enabled: false,
+      });
+
+      vi.spyOn(disabledPrisma.webhookDelivery, 'count').mockRejectedValue(
+        new Error('db unavailable'),
+      );
+      const errRes = await disabledApp.inject({ method: 'GET', url: '/v1/health/details' });
+      expect(errRes.statusCode).toBe(200);
+      expect(errRes.json().dependencies.webhooks).toMatchObject({
+        status: 'disabled',
+        enabled: false,
+        pending: null,
+        stale: null,
+        abandoned: null,
+        oldestPendingAgeSeconds: null,
+        error: null,
+      });
+    } finally {
+      if (disabledApp) await disabledApp.close();
+      if (savedUrls === undefined) delete process.env.WEBHOOK_URLS;
+      else process.env.WEBHOOK_URLS = savedUrls;
+      if (savedEndpoints === undefined) delete process.env.WEBHOOK_ENDPOINTS;
+      else process.env.WEBHOOK_ENDPOINTS = savedEndpoints;
+      vi.resetModules();
+    }
   });
 });

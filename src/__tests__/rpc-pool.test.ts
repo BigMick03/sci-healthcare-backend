@@ -1,8 +1,21 @@
-import type { rpc } from '@stellar/stellar-sdk';
-import { describe, expect, it, vi } from 'vitest';
+import { nativeToScVal, scValToNative, type rpc } from '@stellar/stellar-sdk';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { parseRpcUrls, redactRpcUrl } from '../env.js';
-import { FailoverRpcServer, RpcPool, type RpcPoolOptions } from '../stellar/rpc-pool.js';
+import {
+  addressToScVal,
+  ContractReadError,
+  latestLedger,
+  readContract,
+  server as sharedServer,
+  validateContractIds,
+} from '../stellar/client.js';
+import {
+  createServer,
+  FailoverRpcServer,
+  RpcPool,
+  type RpcPoolOptions,
+} from '../stellar/rpc-pool.js';
 import { collectEvents } from '../stellar/paging.js';
 
 const A = 'https://rpc-a.example.org';
@@ -200,5 +213,68 @@ describe('FailoverRpcServer', () => {
     await server.getLatestLedger();
     expect(server.activeUrl).toBe(B);
     expect(server.allUrls).toEqual([A, B]);
+  });
+
+  it('forwards simulateTransaction and getContractInstance through the pool and supports default factory', async () => {
+    const fake = {
+      async simulateTransaction() {
+        return { id: 'sim-1' };
+      },
+      async getContractInstance(id: string) {
+        return { contractId: id };
+      },
+    };
+    const pool = new RpcPool([A], {
+      factory: () => fake as unknown as rpc.Server,
+    });
+    const failover = new FailoverRpcServer(pool);
+
+    expect(await failover.simulateTransaction({} as never)).toEqual({ id: 'sim-1' });
+    expect(await failover.getContractInstance('C'.repeat(56))).toEqual({
+      contractId: 'C'.repeat(56),
+    });
+
+    // Default factory creates an rpc.Server instance for both http and https URLs.
+    const defaultPool = new RpcPool(['http://localhost:8000', 'https://rpc.example.org']);
+    expect(defaultPool.activeUrl).toBe('http://localhost:8000');
+    expect(createServer('http://localhost:8000')).toBeDefined();
+  });
+});
+
+describe('stellar client helpers', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('converts a Stellar address to ScVal and fetches latestLedger', async () => {
+    const addr = 'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF';
+    const scval = addressToScVal(addr);
+    expect(scValToNative(scval)).toBe(addr);
+
+    vi.spyOn(sharedServer, 'getLatestLedger').mockResolvedValue({ sequence: 4242 } as never);
+    expect(await latestLedger()).toBe(4242);
+  });
+
+  it('readContract decodes simulation retval and throws ContractReadError on error or missing retval', async () => {
+    const contractId = 'CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M';
+
+    vi.spyOn(sharedServer, 'simulateTransaction')
+      .mockResolvedValueOnce({ result: { retval: nativeToScVal(99) } } as never)
+      .mockResolvedValueOnce({ error: 'host trapped' } as never)
+      .mockResolvedValueOnce({ result: {} } as never);
+
+    expect(await readContract<bigint>(contractId, 'ping')).toBe(99n);
+    await expect(readContract(contractId, 'ping')).rejects.toThrow(ContractReadError);
+    await expect(readContract(contractId, 'ping')).rejects.toThrow(/returned no value/);
+  });
+
+  it('validateContractIds formats non-Error failures cleanly', async () => {
+    await expect(
+      validateContractIds(['CAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHK3M'], {
+        getContractInstance: async () => {
+          throw 'raw-rpc-failure';
+        },
+      }),
+    ).rejects.toThrow(/RPC error: raw-rpc-failure/);
   });
 });

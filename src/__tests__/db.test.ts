@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
-import { buildDatabaseUrl, waitForDatabase } from '../db.js';
+import { buildDatabaseUrl, disconnect, prisma, waitForDatabase } from '../db.js';
 
 describe('waitForDatabase', () => {
   it('succeeds after repeated failures', async () => {
@@ -93,5 +93,36 @@ describe('buildDatabaseUrl', () => {
     const raw = 'postgresql://sci:sci@localhost:5432/sci_healthcare';
     expect(buildDatabaseUrl(raw)).toBe(raw);
     expect(buildDatabaseUrl(raw, {})).toBe(raw);
+  });
+
+  it('returns malformed postgres URL unchanged instead of throwing', () => {
+    const malformed = 'postgresql://[::1';
+    expect(buildDatabaseUrl(malformed, { poolSize: 5 })).toBe(malformed);
+  });
+});
+
+describe('disconnect and default waitForDatabase sleep', () => {
+  it('disconnect delegates to prisma.$disconnect', async () => {
+    const spy = vi.spyOn(prisma, '$disconnect').mockResolvedValue();
+    try {
+      await disconnect();
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('uses the default sleep helper when retrying within the deadline', async () => {
+    let attempts = 0;
+    const connector = {
+      $connect: async () => {
+        attempts += 1;
+        throw new Error('still booting');
+      },
+    };
+    await expect(waitForDatabase(connector, 20)).rejects.toThrow(
+      'Database did not become reachable within 20ms',
+    );
+    expect(attempts).toBeGreaterThanOrEqual(1);
   });
 });

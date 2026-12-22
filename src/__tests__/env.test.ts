@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import {
+  contractIdsForType,
+  contractName,
+  deploymentIndexForContract,
+  env,
   MIN_WEBHOOK_SECRET_LENGTH,
   parseWebhookEndpoints,
   parseWebhookSecrets,
@@ -266,5 +270,96 @@ describe('WEBHOOK_ENDPOINTS parsing (#263)', () => {
       WEBHOOK_SECRET: SECRET,
     });
     expect(result.success).toBe(true);
+  });
+
+  it('rejects invalid URLs in WEBHOOK_URLS and treats blank optional ids as unset', () => {
+    const invalid = schema.safeParse({
+      ...validBaseEnv,
+      WEBHOOK_URLS: 'ftp://not-http.example/hooks',
+      WEBHOOK_SECRET: SECRET,
+    });
+    expect(invalid.success).toBe(false);
+
+    const blankOptional = schema.parse({
+      ...validBaseEnv,
+      USDC_CONTRACT_ID: '   ',
+      FAUCET_CONTRACT_ID: '',
+      INDEXER_ARCHIVE_RPC_URL: '  ',
+      RECONCILE_INTERVAL_MS: '',
+    });
+    expect(blankOptional.USDC_CONTRACT_ID).toBeUndefined();
+    expect(blankOptional.FAUCET_CONTRACT_ID).toBeUndefined();
+    expect(blankOptional.INDEXER_ARCHIVE_RPC_URL).toBeUndefined();
+    expect(blankOptional.RECONCILE_INTERVAL_MS).toBeUndefined();
+  });
+});
+
+describe('deployment helpers and env module loading', () => {
+  it('resolves contract names, deployment indices and contract ids by type', () => {
+    expect(contractName(env.REGISTRY_CONTRACT_ID)).toBe('registry');
+    expect(contractName(env.VOUCHER_CONTRACT_ID)).toBe('voucher');
+    expect(contractName(env.RECEIPT_CONTRACT_ID)).toBe('receipt');
+    expect(contractName('C'.repeat(56))).toBe('unknown');
+
+    expect(deploymentIndexForContract(env.REGISTRY_CONTRACT_ID)).toBeTypeOf('number');
+    expect(deploymentIndexForContract('C'.repeat(56))).toBeUndefined();
+
+    expect(contractIdsForType('registry')).toContain(env.REGISTRY_CONTRACT_ID);
+    expect(contractIdsForType('voucher')).toContain(env.VOUCHER_CONTRACT_ID);
+    expect(contractIdsForType('receipt')).toContain(env.RECEIPT_CONTRACT_ID);
+  });
+
+  it('parses historical DEPLOYMENTS and fails loudly on malformed env at module load', async () => {
+    const saved = { ...process.env };
+    const histRegistry = 'CBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB';
+    const histVoucher = 'CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC';
+
+    try {
+      process.env.DEPLOYMENTS = JSON.stringify([
+        { type: 'registry', contractId: histRegistry, fromLedger: 1, toLedger: 500 },
+        { type: 'voucher', contractId: histVoucher, fromLedger: 10 },
+      ]);
+      process.env.FAUCET_CONTRACT_ID = 'CDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDDD';
+      process.env.WEBHOOK_ENDPOINTS = JSON.stringify([
+        { url: 'https://override.example/hooks', secret: SECRET },
+      ]);
+      vi.resetModules();
+      const loaded = await import('../env.js');
+      expect(loaded.contractIdsForType('registry')).toContain(histRegistry);
+      expect(loaded.contractIdsForType('voucher')).toContain(histVoucher);
+      expect(loaded.INDEXED_CONTRACTS).toContain(histRegistry);
+      expect(loaded.INDEXED_CONTRACTS).toContain(process.env.FAUCET_CONTRACT_ID);
+      expect(loaded.WEBHOOK_URLS).toEqual(['https://override.example/hooks']);
+
+      // Invalid DEPLOYMENTS JSON fails load.
+      process.env.DEPLOYMENTS = '{not-json';
+      vi.resetModules();
+      await expect(import('../env.js')).rejects.toThrow(/Invalid DEPLOYMENTS JSON/);
+
+      // Mismatched network passphrase fails load.
+      delete process.env.DEPLOYMENTS;
+      process.env.NETWORK_PASSPHRASE = 'Wrong Passphrase';
+      vi.resetModules();
+      await expect(import('../env.js')).rejects.toThrow(/NETWORK_PASSPHRASE mismatch/);
+
+      // Missing RPC URL fails load.
+      process.env.NETWORK_PASSPHRASE = saved.NETWORK_PASSPHRASE!;
+      delete process.env.SOROBAN_RPC_URL;
+      delete process.env.SOROBAN_RPC_URLS;
+      vi.resetModules();
+      await expect(import('../env.js')).rejects.toThrow(/No Soroban RPC endpoint configured/);
+
+      // Invalid schema (empty DATABASE_URL) fails load.
+      process.env.SOROBAN_RPC_URL = saved.SOROBAN_RPC_URL!;
+      process.env.DATABASE_URL = '';
+      vi.resetModules();
+      await expect(import('../env.js')).rejects.toThrow(/Invalid environment configuration/);
+    } finally {
+      for (const key of Object.keys(process.env)) {
+        if (!(key in saved)) delete process.env[key];
+      }
+      Object.assign(process.env, saved);
+      vi.resetModules();
+    }
   });
 });

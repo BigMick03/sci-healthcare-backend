@@ -244,8 +244,59 @@ describe('coercions', () => {
     expect(asBoolean(false)).toBe(false);
     expect(asBoolean(1n)).toBe(true);
     expect(asBoolean(0n)).toBe(false);
+    expect(asBoolean(1)).toBe(true);
+    expect(asBoolean(0)).toBe(false);
+    expect(asBoolean('true')).toBe(true);
     expect(asBoolean('false')).toBe(false);
+    expect(() => asBoolean('maybe')).toThrow();
     expect(() => asBoolean(undefined)).toThrow();
+  });
+
+  it('normalises amounts, ids, numbers, hex and status names across input types', () => {
+    expect(asAmount('42')).toBe('42');
+    expect(asAmount(42)).toBe('42');
+    expect(() => asAmount(Number.MAX_SAFE_INTEGER + 1)).toThrow();
+    expect(() => asAmount(null)).toThrow();
+
+    expect(asId(7n)).toBe('7');
+    expect(asId(7)).toBe('7');
+    expect(asId('7')).toBe('7');
+    expect(() => asId(null)).toThrow();
+
+    expect(asNumber(5n)).toBe(5);
+    expect(asNumber(5)).toBe(5);
+    expect(() => asNumber('5')).toThrow();
+
+    expect(asHex(new Uint8Array([0xab, 0xcd]))).toBe('abcd');
+    expect(asHex(Buffer.from([0x01, 0x02]))).toBe('0102');
+    expect(asHex('deadbeef')).toBe('deadbeef');
+    expect(() => asHex(123)).toThrow();
+
+    expect(providerStatusName('Active')).toBe('Active');
+
+    const serialised = serialiseEventData({
+      amount: 123n,
+      bytes: new Uint8Array([0x0a, 0x0b]),
+      when: new Date('2026-10-01T00:00:00.000Z'),
+    });
+    expect(JSON.parse(serialised)).toEqual({
+      amount: '123',
+      bytes: '0a0b',
+      when: '2026-10-01T00:00:00.000Z',
+    });
+
+    const noTopics = decodeEvent({
+      id: 'evt-empty',
+      contractId: 'C'.repeat(56),
+      ledger: 1,
+      ledgerClosedAt: '2026-09-02T12:00:00Z',
+      topic: undefined as unknown as xdr.ScVal[],
+      value: nativeToScVal(1),
+    });
+    expect(noTopics).toBeNull();
+
+    const scalarValue = decodeEvent(raw([sym('admin_changed')], nativeToScVal(123)));
+    expect(scalarValue?.fields).toEqual({});
   });
 });
 

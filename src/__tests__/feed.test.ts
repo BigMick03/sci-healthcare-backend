@@ -565,4 +565,46 @@ describe('GET /feed.xml', () => {
       expect(spec.paths[path]?.get?.summary).toBe('Atom feed of protocol activity');
     }
   });
+
+  it('handles verified clinic entries with no Provider row and deterministic same-timestamp tie-breaking', async () => {
+    const tiedAt = daysAgo(0);
+    const idA = 'change-tie-a';
+    const idB = 'change-tie-b';
+    await prisma.providerStatusChange.createMany({
+      data: [
+        {
+          id: idB,
+          providerAddress: UNKNOWN_CLINIC,
+          status: 'Active',
+          ledger: 200,
+          changedAt: tiedAt,
+        },
+        {
+          id: idA,
+          providerAddress: UNKNOWN_CLINIC,
+          status: 'Active',
+          ledger: 200,
+          changedAt: tiedAt,
+        },
+      ],
+    });
+    try {
+      const { body } = await get('/feed.xml');
+      const { entries } = assertAtom(body);
+      const ids = entries.map((e) => e.children.find((c) => c.name === 'id')!.text);
+      const idxA = ids.indexOf(`urn:sci-healthcare:provider-verified:${idA}`);
+      const idxB = ids.indexOf(`urn:sci-healthcare:provider-verified:${idB}`);
+      expect(idxA).toBeGreaterThanOrEqual(0);
+      expect(idxB).toBeGreaterThan(idxA);
+      const entryA = entries[idxA]!;
+      expect(entryA.children.find((c) => c.name === 'title')!.text).toBe(
+        `Clinic ${UNKNOWN_CLINIC} verified`,
+      );
+      expect(entryA.children.find((c) => c.name === 'content')!.text).toBe(
+        `${UNKNOWN_CLINIC} is a verified care provider on the SCI Healthcare network.`,
+      );
+    } finally {
+      await prisma.providerStatusChange.deleteMany({ where: { id: { in: [idA, idB] } } });
+    }
+  });
 });
