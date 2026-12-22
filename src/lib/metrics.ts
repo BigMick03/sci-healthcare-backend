@@ -119,7 +119,10 @@ export function recordIndexerPaused(paused: boolean): void {
 const KNOWN_EVENT_NAMES = new Set([...Object.keys(TOPIC_FIELDS), 'initialized', 'minter_changed']);
 const KNOWN_CONTRACTS = new Set(['registry', 'voucher', 'receipt', 'faucet', 'sponsor']);
 
-export function eventMetricLabels(contract: string, name: string): { contract: string; name: string } {
+export function eventMetricLabels(
+  contract: string,
+  name: string,
+): { contract: string; name: string } {
   return {
     contract: KNOWN_CONTRACTS.has(contract) ? contract : 'other',
     name: KNOWN_EVENT_NAMES.has(name) ? name : 'other',

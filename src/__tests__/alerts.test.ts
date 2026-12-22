@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { prisma } from '../db.js';
-import { indexerPaused, reconcileMismatches } from '../lib/metrics.js';
+import { indexerGap, indexerPaused, reconcileMismatches } from '../lib/metrics.js';
 
 /**
  * `ops/alerts.yml` is operator-facing configuration, so its acceptance
@@ -206,7 +206,6 @@ describe('#220 operational gauges', () => {
     expect(await gaugeValue(indexerPaused)).toBe(1);
   });
 });
-
 
 describe('indexer retention gap alert (#219)', () => {
   let originalState: Awaited<ReturnType<typeof prisma.indexerState.findUnique>> = null;

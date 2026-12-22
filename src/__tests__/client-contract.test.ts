@@ -23,6 +23,11 @@ import {
   type GovernanceContract,
   type GovernanceHistoryEvent,
   type GovernanceResponse,
+  type HealthDependencyDatabase,
+  type HealthDependencyIndexer,
+  type HealthDependencyRpc,
+  type HealthDependencyWebhooks,
+  type HealthDetails,
   type HealthStatus,
   IndexerStatus,
   type Provider,
@@ -83,6 +88,11 @@ import {
 /** Every response shape the client returns, by the type it is declared as. */
 interface Shapes {
   Health: HealthStatus;
+  HealthDetails: HealthDetails;
+  HealthDependencyDatabase: HealthDependencyDatabase;
+  HealthDependencyRpc: HealthDependencyRpc;
+  HealthDependencyWebhooks: HealthDependencyWebhooks;
+  HealthDependencyIndexer: HealthDependencyIndexer;
   Version: VersionInfo;
   VersionContracts: VersionInfo['contracts'];
   Ready: ReadyStatus;
@@ -169,6 +179,56 @@ const CSV_COLUMNS = [
 const CONTRACTS = {
   Health: {
     present: ['status', 'version', 'commit', 'uptimeSeconds'],
+    absent: [],
+  },
+  HealthDetails: {
+    present: ['status', 'checkedAt', 'durationMs', 'dependencies'],
+    absent: [],
+  },
+  HealthDependencyDatabase: {
+    present: ['status', 'durationMs', 'failedEvents', 'reconcileMismatches', 'reconcile', 'error'],
+    absent: [],
+  },
+  HealthDependencyRpc: {
+    present: [
+      'status',
+      'durationMs',
+      'activeEndpoint',
+      'endpointsConfigured',
+      'latestLedger',
+      'error',
+    ],
+    absent: [],
+  },
+  HealthDependencyWebhooks: {
+    present: [
+      'status',
+      'durationMs',
+      'enabled',
+      'pending',
+      'stale',
+      'abandoned',
+      'oldestPendingAgeSeconds',
+      'maxPendingAgeSeconds',
+      'breakers',
+      'error',
+    ],
+    absent: [],
+  },
+  HealthDependencyIndexer: {
+    present: [
+      'status',
+      'durationMs',
+      'state',
+      'indexedLedger',
+      'latestLedger',
+      'lagLedgers',
+      'maxLagLedgers',
+      'paused',
+      'gap',
+      'updatedAt',
+      'error',
+    ],
     absent: [],
   },
   Version: {
@@ -524,6 +584,7 @@ const CONTRACTED_METHODS = [
   'deployments',
   'governance',
   'health',
+  'healthDetails',
   'indexer',
   'provider',
   'providerHistory',
@@ -812,6 +873,15 @@ describe('@sci-healthcare/client contract (#310)', () => {
 
   it('health', async () => {
     expectShape('Health', await client.health());
+  });
+
+  it('healthDetails', async () => {
+    const details = await client.healthDetails();
+    expectShape('HealthDetails', details);
+    expectShape('HealthDependencyDatabase', details.dependencies.database);
+    expectShape('HealthDependencyRpc', details.dependencies.rpc);
+    expectShape('HealthDependencyWebhooks', details.dependencies.webhooks);
+    expectShape('HealthDependencyIndexer', details.dependencies.indexer);
   });
 
   it('version', async () => {

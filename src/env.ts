@@ -187,7 +187,7 @@ const envShape = z.object({
  * so `env-docs.test.ts`, which reads the shape as text, stops at its closing
  * brace.
  */
-export const schema = envShape
+const corsSchema = envShape
   .refine((cfg) => corsViolation(cfg) === null, {
     error: (issue) => ({
       message:

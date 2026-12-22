@@ -245,9 +245,9 @@ describe('names used in the checklist still exist', () => {
     expect(listCap).toBeDefined();
     expect(checklist, 'the list limit cap').toContain(listCap ?? '');
 
-    const defaultRate = limits.match(/DEFAULT_RATE_LIMIT = \{ max: (\d+)/)?.[1];
+    const defaultRate = limits.match(/DEFAULT_RATE_LIMIT_PUBLIC_MAX = (\d+)/)?.[1];
     expect(checklist, 'the default rate limit').toContain(`${defaultRate} requests/min`);
-    const listRate = limits.match(/LIST_ROUTE_RATE_LIMIT = \{ max: (\d+)/)?.[1];
+    const listRate = limits.match(/LIST_ROUTE_PUBLIC_MAX = (\d+)/)?.[1];
     expect(checklist, 'the list route rate limit').toContain(`${listRate}/min`);
 
     expect(retention).toMatch(/RETENTION_DAYS[\s\S]{0,80}30/);
@@ -311,8 +311,8 @@ describe('names used in the checklist still exist', () => {
     const defined = [...repoFile('ops/alerts.yml').matchAll(/- alert: (\w+)/g)].map(
       (m) => m[1] ?? '',
     );
-    expect(defined.length).toBe(8);
-    expect(checklist).toContain('eight rules');
+    expect(defined.length).toBe(9);
+    expect(checklist).toContain('nine rules');
     for (const name of checklist.match(/\bSci\w+\b/g) ?? []) {
       expect(defined, `${name} is not an alert this repository ships`).toContain(name);
     }

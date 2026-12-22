@@ -10,6 +10,7 @@ import type {
   DueVouchersParams,
   DueVouchersResponse,
   GovernanceResponse,
+  HealthDetails,
   HealthStatus,
   IndexerStatus,
   ListProvidersParams,
@@ -199,6 +200,10 @@ export class Client {
 
   async health(): Promise<HealthStatus> {
     return this.request<HealthStatus>('/health');
+  }
+
+  async healthDetails(): Promise<HealthDetails> {
+    return this.request<HealthDetails>('/health/details');
   }
 
   async version(): Promise<VersionInfo> {

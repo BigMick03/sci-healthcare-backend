@@ -92,11 +92,7 @@ describe('rankByDistance', () => {
   const byAddress = (c: Clinic) => c.address;
 
   it('keeps items within the radius, nearest first', () => {
-    const items = [
-      clinic('ABUJA', ABUJA),
-      clinic('IBADAN', IBADAN),
-      clinic('LAGOS', LAGOS),
-    ];
+    const items = [clinic('ABUJA', ABUJA), clinic('IBADAN', IBADAN), clinic('LAGOS', LAGOS)];
     const ranked = rankByDistance(items, LAGOS, 1000, (c) => c.location, byAddress);
     expect(ranked.map((r) => r.item.address)).toEqual(['LAGOS', 'IBADAN', 'ABUJA']);
     expect(ranked[0]!.distanceKm).toBe(0);

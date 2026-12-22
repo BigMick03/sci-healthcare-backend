@@ -49,6 +49,149 @@
       }
     }
   },
+  "GET /health/details": {
+    "ok": {
+      "description": "Every dependency — database, Soroban RPC, webhook queue and indexer lag — is healthy, with individual probe status and timing in milliseconds. Endpoints and error codes are sanitised so no credentials or secrets ever appear.",
+      "example": {
+        "status": "ok",
+        "checkedAt": "2026-11-18T16:34:28.834Z",
+        "durationMs": 4.12,
+        "dependencies": {
+          "database": {
+            "status": "ok",
+            "durationMs": 1.05,
+            "failedEvents": 0,
+            "reconcileMismatches": 0,
+            "reconcile": "ok",
+            "error": null
+          },
+          "rpc": {
+            "status": "ok",
+            "durationMs": 3.84,
+            "activeEndpoint": "http://localhost:8000/soroban/rpc",
+            "endpointsConfigured": 1,
+            "latestLedger": 5000000,
+            "error": null
+          },
+          "webhooks": {
+            "status": "ok",
+            "durationMs": 1.18,
+            "enabled": true,
+            "pending": 0,
+            "stale": 0,
+            "abandoned": 0,
+            "oldestPendingAgeSeconds": null,
+            "maxPendingAgeSeconds": 900,
+            "breakers": [],
+            "error": null
+          },
+          "indexer": {
+            "status": "ok",
+            "durationMs": 0.42,
+            "state": "ok",
+            "indexedLedger": 5000000,
+            "latestLedger": 5000000,
+            "lagLedgers": 0,
+            "maxLagLedgers": 120,
+            "paused": false,
+            "gap": null,
+            "updatedAt": "2026-11-18T16:34:25.000Z",
+            "error": null
+          }
+        }
+      }
+    },
+    "errors": {
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "One or more dependencies are degraded or unreachable. Each entry under `dependencies` reports its own status, probe timing and fixed machine-readable error code, never raw connection strings or secrets.",
+        "example": {
+          "status": "degraded",
+          "checkedAt": "2026-11-18T16:34:28.834Z",
+          "durationMs": 12.5,
+          "dependencies": {
+            "database": {
+              "status": "ok",
+              "durationMs": 1.12,
+              "failedEvents": 0,
+              "reconcileMismatches": 0,
+              "reconcile": "ok",
+              "error": null
+            },
+            "rpc": {
+              "status": "error",
+              "durationMs": 12.31,
+              "activeEndpoint": "http://localhost:8000/soroban/rpc",
+              "endpointsConfigured": 1,
+              "latestLedger": null,
+              "error": "rpc_unavailable"
+            },
+            "webhooks": {
+              "status": "ok",
+              "durationMs": 0.98,
+              "enabled": true,
+              "pending": 0,
+              "stale": 0,
+              "abandoned": 0,
+              "oldestPendingAgeSeconds": null,
+              "maxPendingAgeSeconds": 900,
+              "breakers": [],
+              "error": null
+            },
+            "indexer": {
+              "status": "degraded",
+              "durationMs": 0.45,
+              "state": "unavailable",
+              "indexedLedger": 5000000,
+              "latestLedger": null,
+              "lagLedgers": null,
+              "maxLagLedgers": 120,
+              "paused": false,
+              "gap": null,
+              "updatedAt": "2026-11-18T16:34:25.000Z",
+              "error": "rpc_unavailable"
+            }
+          }
+        }
+      }
+    }
+  },
   "GET /version": {
     "ok": {
       "description": "Which build is running and what it indexes. Fields are allow-listed, so no credential from the environment can reach this response.",
@@ -3394,6 +3537,90 @@
               "type": "integer"
             },
             "example": 30
+          },
+          "x-ratelimit-remaining": {
+            "description": "Requests left in the current window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 0
+          },
+          "x-ratelimit-reset": {
+            "description": "Seconds until the window restarts.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          }
+        }
+      },
+      "503": {
+        "description": "The read model could not be reached — Prisma code P1001, P1003, P1008, P1009 or P2024. Worth retrying: `Retry-After` is the read-model cache lifetime, and a dropped connection is normally back within one indexer poll.",
+        "example": {
+          "error": "database_unavailable",
+          "message": "Database is unavailable, retry in 5 seconds"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds to wait before retrying.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 5
+          }
+        }
+      }
+    }
+  },
+  "GET /transactions/{hash}/events": {
+    "ok": {
+      "description": "Every indexed contract event emitted by the transaction, in ledger order. An unknown hash answers `200` with an empty list.",
+      "example": {
+        "txHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "total": 1,
+        "events": [
+          {
+            "id": "0000000000000020-0000000000",
+            "contract": "voucher",
+            "name": "voucher_created",
+            "ledger": 20,
+            "txHash": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+            "closedAt": "2026-11-18T16:34:28.834Z",
+            "data": {
+              "amount": "30000000"
+            }
+          }
+        ]
+      }
+    },
+    "errors": {
+      "400": {
+        "description": "The transaction hash is not 64 hexadecimal characters.",
+        "example": {
+          "error": "invalid_query",
+          "message": "Invalid transaction hash"
+        }
+      },
+      "429": {
+        "description": "This IP has spent the route’s request budget. List routes allow 30 requests a minute and everything else 120; the `Retry-After` header says how long is left. Reading `Retry-After` is the whole recovery: the budget refills on its own.",
+        "example": {
+          "error": "rate_limited",
+          "message": "Too many requests"
+        },
+        "headers": {
+          "retry-after": {
+            "description": "Seconds until the budget refills.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 29
+          },
+          "x-ratelimit-limit": {
+            "description": "Requests allowed for this route in the window.",
+            "schema": {
+              "type": "integer"
+            },
+            "example": 120
           },
           "x-ratelimit-remaining": {
             "description": "Requests left in the current window.",

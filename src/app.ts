@@ -35,6 +35,8 @@ import { allowedMethods, routePatterns, type RoutePattern } from './lib/method-a
 import { apiKeyIdForHeader, parseApiKeyHashes } from './lib/api-keys.js';
 import { redactBeneficiaryRef } from './lib/log-redaction.js';
 import { apiKeyRequests, httpDuration, httpRequests, registry } from './lib/metrics.js';
+import { openapiDocsTransform } from './lib/openapi.js';
+import { providerMetadataJsonSchema } from './lib/provider-metadata.js';
 import { APP_VERSION } from './lib/version.js';
 import { attesterRoutes } from './routes/attesters.js';
 import { feedRoutes } from './routes/feed.js';
@@ -76,6 +78,8 @@ function genReqId(req: IncomingMessage): string {
 const QUIET_PROBE_PATHS = new Set([
   '/health',
   '/v1/health',
+  '/health/details',
+  '/v1/health/details',
   '/ready',
   '/v1/ready',
   '/metrics',
@@ -293,6 +297,7 @@ export async function buildApp(
   await app.register(helmet, { contentSecurityPolicy: false });
   await app.register(rateLimit, {
     ...DEFAULT_RATE_LIMIT,
+    enableDraftSpec: true,
     keyGenerator: (req) => (req.apiKeyId ? `api-key:${req.apiKeyId}` : req.ip),
   });
 

@@ -79,17 +79,27 @@ describe('webhook delivery metrics (#217)', () => {
     expect(metrics).not.toContain('metric-test-secret');
     const observations = await webhookDeliveryDuration.get();
     expect(
-      observations.values.some((v) => v.metricName.endsWith('_sum') && v.value >= 0.025),
+      observations.values.some((v) => v.metricName?.endsWith('_sum') && v.value >= 0.025),
     ).toBe(true);
   });
 
   it('counts rejected network attempts as network_error', async () => {
     await enqueue('network', SLOW);
-    const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } as unknown as FastifyBaseLogger;
+    const log = {
+      info: vi.fn(),
+      warn: vi.fn(),
+      error: vi.fn(),
+      debug: vi.fn(),
+    } as unknown as FastifyBaseLogger;
     const fetchImpl = vi.fn(async () => {
       throw new Error('offline');
     }) as unknown as typeof fetch;
-    const dispatcher = new WebhookDispatcher(log, { urls, secret: 'metric-test-secret', fetchImpl, circuit: new WebhookCircuit() });
+    const dispatcher = new WebhookDispatcher(log, {
+      urls,
+      secret: 'metric-test-secret',
+      fetchImpl,
+      circuit: new WebhookCircuit(),
+    });
     expect(await dispatcher.deliverPending()).toBe(0);
     const metrics = await registry.metrics();
     expect(metrics).toContain('endpoint="' + endpointHash(0) + '",outcome="network_error"');

@@ -8,7 +8,13 @@ const ADDRESS = 'GDOOCNK2HL6TB2Y7FDYNNMG4GTM2PNPY4XCTWG2INFPYYVA66FCPZKBK';
 const read: RegistryReader = {
   provider: async () => ({ name: 'Chain Clinic', country: 'NG', status: 1 }),
   services: async () => [
-    { code: 7, label: 'Consultation', price: 20000000000000000000n, active: true, available: false },
+    {
+      code: 7,
+      label: 'Consultation',
+      price: 20000000000000000000n,
+      active: true,
+      available: false,
+    },
   ],
   service: async () => null,
 };
@@ -53,14 +59,18 @@ describe('registry reconciliation', () => {
     const mismatches = await prisma.reconcileMismatch.findMany();
     expect(mismatches.map((row) => row.kind).sort()).toEqual(['provider', 'service']);
     expect(mismatches.find((row) => row.kind === 'service')?.fields).toContain('"field":"price"');
-    expect((await prisma.service.findUniqueOrThrow({ where: { id: `${ADDRESS}:7` } })).price).toBe('100');
+    expect((await prisma.service.findUniqueOrThrow({ where: { id: `${ADDRESS}:7` } })).price).toBe(
+      '100',
+    );
   });
 
   it('repairs from the registry and clears mismatch records', async () => {
     const result = await reconcileRegistry({ read, fix: true });
     expect(result.fixed).toBe(2);
     expect(await prisma.reconcileMismatch.count()).toBe(0);
-    expect((await prisma.provider.findUniqueOrThrow({ where: { address: ADDRESS } })).name).toBe('Chain Clinic');
+    expect((await prisma.provider.findUniqueOrThrow({ where: { address: ADDRESS } })).name).toBe(
+      'Chain Clinic',
+    );
     const service = await prisma.service.findUniqueOrThrow({ where: { id: `${ADDRESS}:7` } });
     expect(service.price).toBe('20000000000000000000');
     expect(service.available).toBe(false);
@@ -68,7 +78,12 @@ describe('registry reconciliation', () => {
 
   it('does not mistake an unreadable registry for a missing provider', async () => {
     const result = await reconcileRegistry({
-      read: { ...read, provider: async () => { throw new Error('RPC offline'); } },
+      read: {
+        ...read,
+        provider: async () => {
+          throw new Error('RPC offline');
+        },
+      },
       fix: true,
     });
     expect(result.errors).toBe(1);
@@ -92,6 +107,8 @@ describe('registry reconciliation', () => {
       fix: true,
     });
     expect(result.fixed).toBe(2);
-    expect((await prisma.service.findUniqueOrThrow({ where: { id: `${ADDRESS}:7` } })).active).toBe(false);
+    expect((await prisma.service.findUniqueOrThrow({ where: { id: `${ADDRESS}:7` } })).active).toBe(
+      false,
+    );
   });
 });

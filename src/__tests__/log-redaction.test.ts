@@ -144,7 +144,6 @@ describe('redactBeneficiaryRef', () => {
   });
 });
 
-
 describe('slow database query log redaction (#218)', () => {
   it('never includes beneficiary references in slow-query warning fields', async () => {
     const sensitive = 'beneficiaryRef=' + BENEFICIARY_REF;

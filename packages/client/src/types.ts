@@ -456,6 +456,76 @@ export type ReadyStatus = {
   checks: ReadinessChecks;
 };
 
+/** Database dependency probe in `GET /health/details`. */
+export type HealthDependencyDatabase = {
+  status: 'ok' | 'degraded' | 'error';
+  durationMs: number;
+  failedEvents: number | null;
+  reconcileMismatches: number | null;
+  reconcile: 'ok' | 'drift' | null;
+  error: string | null;
+};
+
+/** Soroban RPC dependency probe in `GET /health/details`. */
+export type HealthDependencyRpc = {
+  status: 'ok' | 'error';
+  durationMs: number;
+  /** Origin and path only; credentials and query parameters are stripped. */
+  activeEndpoint: string;
+  endpointsConfigured: number;
+  latestLedger: number | null;
+  error: string | null;
+};
+
+/** Webhook outbox dependency probe in `GET /health/details`. */
+export type HealthDependencyWebhooks = {
+  status: 'ok' | 'degraded' | 'disabled' | 'error';
+  durationMs: number;
+  enabled: boolean;
+  pending: number | null;
+  stale: number | null;
+  abandoned: number | null;
+  oldestPendingAgeSeconds: number | null;
+  maxPendingAgeSeconds: number;
+  breakers: ReadinessWebhookBreaker[];
+  error: string | null;
+};
+
+/** Persisted retention gap details in `GET /health/details`. */
+export type HealthDependencyIndexerGap = {
+  detected: boolean;
+  cursorLedger: number | null;
+  oldestAvailable: number | null;
+};
+
+/** Indexer lag and state dependency probe in `GET /health/details`. */
+export type HealthDependencyIndexer = {
+  status: 'ok' | 'degraded' | 'error';
+  durationMs: number;
+  state: 'ok' | 'lagging' | 'paused' | 'gap' | 'unavailable';
+  indexedLedger: number | null;
+  latestLedger: number | null;
+  lagLedgers: number | null;
+  maxLagLedgers: number;
+  paused: boolean | null;
+  gap: HealthDependencyIndexerGap | null;
+  updatedAt: string | null;
+  error: string | null;
+};
+
+/** Structured per-dependency status and timing (`GET /health/details`). */
+export type HealthDetails = {
+  status: 'ok' | 'degraded';
+  checkedAt: string;
+  durationMs: number;
+  dependencies: {
+    database: HealthDependencyDatabase;
+    rpc: HealthDependencyRpc;
+    webhooks: HealthDependencyWebhooks;
+    indexer: HealthDependencyIndexer;
+  };
+};
+
 /** Public indexer cursor and retention/gap status (`GET /indexer`). */
 export type IndexerStatus = {
   lastLedger: number;

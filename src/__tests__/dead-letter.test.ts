@@ -252,10 +252,10 @@ describe('http', () => {
     expect((await before('events_applied_total')).join('|')).not.toBe(applied0);
     expect((await before('events_skipped_total')).join('|')).not.toBe(skipped0);
     expect(await registry.getSingleMetricAsString('events_applied_total')).toContain(
-      'events_applied_total{name="provider_registered"}',
+      'events_applied_total{contract="registry",name="provider_registered"}',
     );
     expect(await registry.getSingleMetricAsString('events_skipped_total')).toContain(
-      'events_skipped_total{name="provider_status_changed"}',
+      'events_skipped_total{contract="registry",name="provider_status_changed"}',
     );
   });
 });

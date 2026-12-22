@@ -39,7 +39,7 @@ level you add is ingested and billed.
 
 ### Successful probes are silent
 
-An uptime monitor hitting `/health`, `/ready` or `/metrics` every few seconds
+An uptime monitor hitting `/health`, `/health/details`, `/ready` or `/metrics` every few seconds
 would otherwise spend most of a short retention window on identical lines.
 A **2xx** response on any of those paths writes no `incoming request` and no
 `request completed` line (both the `/v1` and legacy paths are covered). This is

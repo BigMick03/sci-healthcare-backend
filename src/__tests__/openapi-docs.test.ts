@@ -152,7 +152,7 @@ describe('error responses for every route (#296)', () => {
     // Everything else points at the one shared envelope, except a route that
     // already declared its own narrower schema — `GET /providers/{address}/stats`
     // answers a miss without a `message`, and says so in its schema.
-    const NO_SCHEMA = new Set(['GET /ready 503']);
+    const NO_SCHEMA = new Set(['GET /ready 503', 'GET /health/details 503']);
     const envelope = JSON.stringify({ $ref: '#/components/schemas/ErrorEnvelope' });
     const wrong: string[] = [];
     const routeDeclared: string[] = [];
@@ -356,6 +356,21 @@ describe('the documented examples are the bodies the API sends', () => {
       expect(Object.keys(body.checks as object).sort()).toEqual(
         Object.keys(documented.checks as object).sort(),
       );
+
+      const detailsRes = await app.inject({ method: 'GET', url: '/v1/health/details' });
+      expect(detailsRes.statusCode).toBe(200);
+      const detailsBody = detailsRes.json() as Record<string, unknown>;
+      const documentedDetails = API_DOCS['GET /health/details']?.ok.example as Record<
+        string,
+        unknown
+      >;
+      expect(Object.keys(detailsBody).sort()).toEqual(Object.keys(documentedDetails).sort());
+      const liveDeps = detailsBody.dependencies as Record<string, Record<string, unknown>>;
+      const docDeps = documentedDetails.dependencies as Record<string, Record<string, unknown>>;
+      expect(Object.keys(liveDeps).sort()).toEqual(Object.keys(docDeps).sort());
+      for (const dep of Object.keys(docDeps)) {
+        expect(Object.keys(liveDeps[dep]!).sort(), dep).toEqual(Object.keys(docDeps[dep]!).sort());
+      }
     } finally {
       vi.restoreAllMocks();
     }

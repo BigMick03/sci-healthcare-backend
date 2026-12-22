@@ -73,7 +73,7 @@ function appMetricRefs(expr: string): string[] {
   const refs: string[] = [];
   for (const match of expr.matchAll(/\b([a-z][a-z0-9_]*)\b/g)) {
     const token = match[1] as string;
-    if (!/^(http|indexer|events|stream|webhook|api_key)_/.test(token)) continue;
+    if (!/^(http|indexer|events|stream|webhook|reconcile|api_key)_/.test(token)) continue;
     if (promqlKeywords.has(token)) continue;
     refs.push(token.replace(/_(bucket|sum|count)$/, ''));
   }

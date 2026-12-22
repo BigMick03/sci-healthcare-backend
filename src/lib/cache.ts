@@ -73,6 +73,7 @@ const CACHEABLE_ROUTES = new Set([
  */
 const NO_STORE_ROUTES = new Set([
   '/health',
+  '/health/details',
   '/ready',
   '/metrics',
   '/openapi.json',

@@ -72,10 +72,28 @@ afterAll(async () => {
 });
 
 describe('successful health probes write nothing (#224)', () => {
-  it.each(['/health', '/v1/health', '/metrics', '/v1/ready'])(
-    '%s is silent at 200',
-    async (url) => {
-      stubReadiness(false);
+  it.each([
+    '/health',
+    '/v1/health',
+    '/health/details',
+    '/v1/health/details',
+    '/metrics',
+    '/v1/ready',
+  ])('%s is silent at 200', async (url) => {
+    stubReadiness(false);
+    const res = await app.inject({
+      method: 'GET',
+      url,
+      headers: { 'x-forwarded-for': nextIp() },
+    });
+
+    expect(res.statusCode, url).toBe(200);
+    expect(captured(), url).toEqual([]);
+  });
+
+  it('ignores a query string when deciding whether a path is a probe', async () => {
+    stubReadiness(false);
+    for (const url of ['/health?from=uptime-monitor', '/health/details?from=dashboard']) {
       const res = await app.inject({
         method: 'GET',
         url,
@@ -84,18 +102,7 @@ describe('successful health probes write nothing (#224)', () => {
 
       expect(res.statusCode, url).toBe(200);
       expect(captured(), url).toEqual([]);
-    },
-  );
-
-  it('ignores a query string when deciding whether a path is a probe', async () => {
-    const res = await app.inject({
-      method: 'GET',
-      url: '/health?from=uptime-monitor',
-      headers: { 'x-forwarded-for': nextIp() },
-    });
-
-    expect(res.statusCode).toBe(200);
-    expect(captured()).toEqual([]);
+    }
   });
 
   it('still logs an ordinary application request', async () => {
@@ -126,6 +133,23 @@ describe('failed probes stay visible (#224)', () => {
     const completion = logged.find((line) => line.msg === 'request completed');
     expect(completion?.res?.statusCode).toBe(503);
     expect(completion?.reqId).toBe('paused-probe-1');
+  });
+
+  it('logs both request lines and the 503 from a degraded /health/details', async () => {
+    stubReadiness(true);
+    const res = await app.inject({
+      method: 'GET',
+      url: '/v1/health/details',
+      headers: { 'x-forwarded-for': nextIp(), 'x-request-id': 'paused-details-1' },
+    });
+
+    expect(res.statusCode).toBe(503);
+    const logged = captured();
+    expect(logged.map((line) => line.msg)).toContain('incoming request');
+    expect(logged.map((line) => line.msg)).toContain('request completed');
+    const completion = logged.find((line) => line.msg === 'request completed');
+    expect(completion?.res?.statusCode).toBe(503);
+    expect(completion?.reqId).toBe('paused-details-1');
   });
 
   it('logs a probe called with the wrong method', async () => {

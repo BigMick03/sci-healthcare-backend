@@ -42,17 +42,12 @@ export const registryReader: RegistryReader = {
       addressArg(address),
       xdr.ScVal.scvVec(codes.map(codeArg)),
     ]),
-  service: async (address, code) => {
-    try {
-      return await readContract<ChainService>(env.REGISTRY_CONTRACT_ID, 'get_service', [
-        addressArg(address),
-        codeArg(code),
-      ]);
-    } catch (error) {
-      // An unreadable service is not evidence that it was removed.
-      throw error;
-    }
-  },
+  // An unreadable service is not evidence that it was removed.
+  service: (address, code) =>
+    readContract<ChainService>(env.REGISTRY_CONTRACT_ID, 'get_service', [
+      addressArg(address),
+      codeArg(code),
+    ]),
 };
 
 const value = (input: unknown) => String(input);
@@ -143,8 +138,7 @@ export async function reconcileRegistry({
       try {
         // Inactive services are omitted from get_services, not deleted.
         const chain =
-          activeByCode.get(service.code) ??
-          (await read.service(provider.address, service.code));
+          activeByCode.get(service.code) ?? (await read.service(provider.address, service.code));
         if (!chain) {
           result.errors++;
           continue;

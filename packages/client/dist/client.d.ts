@@ -1,4 +1,4 @@
-import type { ApiErrorEnvelope, ClinicServicesParams, ClinicServicesResponse, CountryStats, CsvVouchersParams, DailyStats, DailyStatsQuery, DeploymentsResponse, DueVouchersParams, DueVouchersResponse, GovernanceResponse, HealthStatus, IndexerStatus, ListProvidersParams, ListReceiptsParams, ListVouchersParams, Provider, ProviderHistory, ProviderLocation, ProvidersResponse, Receipt, ReceiptsResponse, ReadyStatus, ServiceCatalogueItem, ServiceClinics, ServicePriceChangeHistory, ServicesResponse, Stats, VersionInfo, Voucher, VoucherDetail, VouchersResponse } from './types.js';
+import type { ApiErrorEnvelope, ClinicServicesParams, ClinicServicesResponse, CountryStats, CsvVouchersParams, DailyStats, DailyStatsQuery, DeploymentsResponse, DueVouchersParams, DueVouchersResponse, GovernanceResponse, HealthDetails, HealthStatus, IndexerStatus, ListProvidersParams, ListReceiptsParams, ListVouchersParams, Provider, ProviderHistory, ProviderLocation, ProvidersResponse, Receipt, ReceiptsResponse, ReadyStatus, ServiceCatalogueItem, ServiceClinics, ServicePriceChangeHistory, ServicesResponse, Stats, VersionInfo, Voucher, VoucherDetail, VouchersResponse } from './types.js';
 import { type StreamFilters, type StreamHandle, type StreamHandlers, type StreamOptions, type VoucherStreamEvent } from './stream.js';
 export declare class ApiError extends Error {
     readonly status: number;
@@ -33,6 +33,7 @@ export declare class Client {
     constructor(options: ClientOptions);
     private request;
     health(): Promise<HealthStatus>;
+    healthDetails(): Promise<HealthDetails>;
     version(): Promise<VersionInfo>;
     ready(): Promise<ReadyStatus>;
     indexer(): Promise<IndexerStatus>;

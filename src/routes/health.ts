@@ -7,7 +7,7 @@ import { env, WEBHOOKS_ENABLED } from '../env.js';
 import { clearLedgerMemos, lastIndexedLedger, ledgerMemo } from '../lib/cache.js';
 import { aggregateDailySeries, utcDateString } from '../lib/daily-stats.js';
 import { isPostgres } from '../lib/database.js';
-import { webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
+import { endpointLabel, webhookBacklog, webhookCircuitSnapshot } from '../lib/webhooks.js';
 import { APP_VERSION, deployedCommit, STARTED_AT } from '../lib/version.js';
 import { server } from '../stellar/client.js';
 
@@ -359,6 +359,261 @@ async function funnelStats(country?: string, clinic?: string) {
   };
 }
 
+/** Elapsed wall-clock milliseconds since a `performance.now()` mark, rounded to 0.01ms. */
+function elapsedMs(startedAt: number): number {
+  return Math.max(0, Math.round((performance.now() - startedAt) * 100) / 100);
+}
+
+type DependencyStatus = 'ok' | 'degraded' | 'error';
+
+async function probeDatabase() {
+  const startedAt = performance.now();
+  try {
+    await prisma.$queryRaw`SELECT 1`;
+    const [failedEvents, reconcileMismatches] = await Promise.all([
+      prisma.failedEvent.count({ where: { resolvedAt: null } }),
+      prisma.reconcileMismatch.count(),
+    ]);
+    const reconcile: 'ok' | 'drift' = reconcileMismatches > 0 ? 'drift' : 'ok';
+    const status: DependencyStatus = failedEvents > 0 ? 'degraded' : 'ok';
+    return {
+      status,
+      durationMs: elapsedMs(startedAt),
+      failedEvents,
+      reconcileMismatches,
+      reconcile,
+      error: failedEvents > 0 ? 'failed_events' : null,
+    };
+  } catch {
+    // Never echo raw driver error messages: connection errors can embed
+    // credentials or internal hostnames from DATABASE_URL.
+    return {
+      status: 'error' as const,
+      durationMs: elapsedMs(startedAt),
+      failedEvents: null,
+      reconcileMismatches: null,
+      reconcile: null,
+      error: 'database_unavailable',
+    };
+  }
+}
+
+async function probeRpc() {
+  const startedAt = performance.now();
+  try {
+    const latest = await server.getLatestLedger();
+    return {
+      status: 'ok' as const,
+      durationMs: elapsedMs(startedAt),
+      activeEndpoint: endpointLabel(server.activeUrl),
+      endpointsConfigured: server.allUrls.length,
+      latestLedger: latest.sequence,
+      error: null,
+    };
+  } catch {
+    // Never echo raw transport errors: fetch errors can embed RPC URLs with
+    // query-string tokens or basic-auth credentials.
+    return {
+      status: 'error' as const,
+      durationMs: elapsedMs(startedAt),
+      activeEndpoint: endpointLabel(server.activeUrl),
+      endpointsConfigured: server.allUrls.length,
+      latestLedger: null,
+      error: 'rpc_unavailable',
+    };
+  }
+}
+
+async function probeWebhooks() {
+  const startedAt = performance.now();
+  const maxPendingAgeSeconds = env.READY_WEBHOOK_MAX_AGE_MS / 1000;
+  const breakers = webhookCircuitSnapshot();
+
+  try {
+    const backlog = await webhookBacklog();
+    if (!WEBHOOKS_ENABLED) {
+      return {
+        status: 'disabled' as const,
+        durationMs: elapsedMs(startedAt),
+        enabled: false,
+        pending: backlog.pending,
+        stale: backlog.stale,
+        abandoned: backlog.abandoned,
+        oldestPendingAgeSeconds: backlog.oldestPendingAgeSeconds,
+        maxPendingAgeSeconds,
+        breakers,
+        error: null,
+      };
+    }
+
+    const degraded = backlog.stale > 0;
+    return {
+      status: degraded ? ('degraded' as const) : ('ok' as const),
+      durationMs: elapsedMs(startedAt),
+      enabled: true,
+      pending: backlog.pending,
+      stale: backlog.stale,
+      abandoned: backlog.abandoned,
+      oldestPendingAgeSeconds: backlog.oldestPendingAgeSeconds,
+      maxPendingAgeSeconds,
+      breakers,
+      error: degraded ? 'webhook_backlog' : null,
+    };
+  } catch {
+    if (!WEBHOOKS_ENABLED) {
+      return {
+        status: 'disabled' as const,
+        durationMs: elapsedMs(startedAt),
+        enabled: false,
+        pending: null,
+        stale: null,
+        abandoned: null,
+        oldestPendingAgeSeconds: null,
+        maxPendingAgeSeconds,
+        breakers,
+        error: null,
+      };
+    }
+    return {
+      status: 'error' as const,
+      durationMs: elapsedMs(startedAt),
+      enabled: true,
+      pending: null,
+      stale: null,
+      abandoned: null,
+      oldestPendingAgeSeconds: null,
+      maxPendingAgeSeconds,
+      breakers,
+      error: 'database_unavailable',
+    };
+  }
+}
+
+async function readIndexerState() {
+  const startedAt = performance.now();
+  try {
+    const state = await prisma.indexerState.findUnique({ where: { id: 1 } });
+    return { ok: true as const, state, durationMs: elapsedMs(startedAt) };
+  } catch {
+    return { ok: false as const, state: null, durationMs: elapsedMs(startedAt) };
+  }
+}
+
+function buildIndexerDependency(
+  cursor: Awaited<ReturnType<typeof readIndexerState>>,
+  latestLedger: number | null,
+) {
+  const maxLagLedgers = env.READY_MAX_LAG_LEDGERS;
+
+  if (!cursor.ok) {
+    return {
+      status: 'error' as const,
+      durationMs: cursor.durationMs,
+      state: 'unavailable' as const,
+      indexedLedger: null,
+      latestLedger,
+      lagLedgers: null,
+      maxLagLedgers,
+      paused: null,
+      gap: null,
+      updatedAt: null,
+      error: 'database_unavailable',
+    };
+  }
+
+  const state = cursor.state;
+  const indexedLedger = state?.lastLedger ?? null;
+  const lagLedgers =
+    indexedLedger !== null && latestLedger !== null ? latestLedger - indexedLedger : null;
+  const paused = state?.paused ?? false;
+  const gap = state?.gap
+    ? {
+        detected: true,
+        cursorLedger: state.gapCursorLedger,
+        oldestAvailable: state.gapOldestLedger,
+      }
+    : null;
+  const updatedAt = state?.updatedAt.toISOString() ?? null;
+
+  if (paused) {
+    return {
+      status: 'degraded' as const,
+      durationMs: cursor.durationMs,
+      state: 'paused' as const,
+      indexedLedger,
+      latestLedger,
+      lagLedgers,
+      maxLagLedgers,
+      paused,
+      gap,
+      updatedAt,
+      error: 'indexer_paused',
+    };
+  }
+
+  if (gap !== null) {
+    return {
+      status: 'degraded' as const,
+      durationMs: cursor.durationMs,
+      state: 'gap' as const,
+      indexedLedger,
+      latestLedger,
+      lagLedgers,
+      maxLagLedgers,
+      paused,
+      gap,
+      updatedAt,
+      error: 'indexer_gap',
+    };
+  }
+
+  if (latestLedger === null) {
+    return {
+      status: 'degraded' as const,
+      durationMs: cursor.durationMs,
+      state: 'unavailable' as const,
+      indexedLedger,
+      latestLedger: null,
+      lagLedgers: null,
+      maxLagLedgers,
+      paused,
+      gap,
+      updatedAt,
+      error: 'rpc_unavailable',
+    };
+  }
+
+  if (lagLedgers !== null && lagLedgers > maxLagLedgers) {
+    return {
+      status: 'degraded' as const,
+      durationMs: cursor.durationMs,
+      state: 'lagging' as const,
+      indexedLedger,
+      latestLedger,
+      lagLedgers,
+      maxLagLedgers,
+      paused,
+      gap,
+      updatedAt,
+      error: 'indexer_lagging',
+    };
+  }
+
+  return {
+    status: 'ok' as const,
+    durationMs: cursor.durationMs,
+    state: 'ok' as const,
+    indexedLedger,
+    latestLedger,
+    lagLedgers,
+    maxLagLedgers,
+    paused,
+    gap,
+    updatedAt,
+    error: null,
+  };
+}
+
 export function healthRoutes(app: FastifyInstance): void {
   // The app-level onSend hook sends `Cache-Control: no-store` on this and
   // /ready; both are probed continuously and must reflect the current state.
@@ -557,6 +812,57 @@ export function healthRoutes(app: FastifyInstance): void {
       return reply
         .code(healthy ? 200 : 503)
         .send({ status: healthy ? 'ready' : 'degraded', checks });
+    },
+  );
+
+  /**
+   * Structured per-dependency status and timing for dashboards and on-call.
+   *
+   * Unlike `/ready` (which flattens checks for a load balancer), every
+   * dependency — database, RPC, webhook queue and indexer lag — is probed
+   * independently with its own status and duration, and error fields use
+   * fixed machine-readable codes so raw connection strings, URLs or secrets
+   * can never leak into responses.
+   */
+  app.get(
+    '/health/details',
+    {
+      schema: {
+        tags: ['health'],
+        summary: 'Detailed dependency health',
+        description:
+          'Reports structured status and timing for each dependency — database, ' +
+          'Soroban RPC, webhook queue and indexer lag — for dashboards and on-call ' +
+          'triage, without exposing secrets or raw driver errors.',
+      },
+    },
+    async (_req, reply) => {
+      const startedAt = performance.now();
+      const [database, rpc, webhooks, cursor] = await Promise.all([
+        probeDatabase(),
+        probeRpc(),
+        probeWebhooks(),
+        readIndexerState(),
+      ]);
+      const indexer = buildIndexerDependency(cursor, rpc.latestLedger);
+
+      const healthy =
+        database.status === 'ok' &&
+        rpc.status === 'ok' &&
+        (webhooks.status === 'ok' || webhooks.status === 'disabled') &&
+        indexer.status === 'ok';
+
+      return reply.code(healthy ? 200 : 503).send({
+        status: healthy ? 'ok' : 'degraded',
+        checkedAt: new Date().toISOString(),
+        durationMs: elapsedMs(startedAt),
+        dependencies: {
+          database,
+          rpc,
+          webhooks,
+          indexer,
+        },
+      });
     },
   );
 

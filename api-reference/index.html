@@ -288,6 +288,7 @@
           'maxLength',
           'minimum',
           'maximum',
+          'pattern',
         ];
 
         function resolve(schema) {
@@ -372,6 +373,7 @@
           }
           if (schema.minimum !== undefined) out.push('at least ' + schema.minimum);
           if (schema.maximum !== undefined) out.push('at most ' + schema.maximum);
+          if (schema.pattern !== undefined) out.push('matches /' + schema.pattern + '/');
           if (schema.propertyNames) out.push('keys are ' + typeOf(schema.propertyNames));
           if (schema.additionalProperties === false) out.push('no other keys');
           else if (schema.additionalProperties && typeof schema.additionalProperties === 'object') {

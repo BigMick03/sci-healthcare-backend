@@ -127,6 +127,9 @@ export class Client {
     async health() {
         return this.request('/health');
     }
+    async healthDetails() {
+        return this.request('/health/details');
+    }
     async version() {
         return this.request('/version');
     }

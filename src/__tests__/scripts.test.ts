@@ -52,7 +52,9 @@ describe('production maintenance scripts run compiled JavaScript (#161)', () => 
     it(`${command} runs from dist and has a tsx dev equivalent`, () => {
       expect(pkg.scripts[command]).toBe(`node dist/scripts/${entry}.js`);
       expect(pkg.scripts[`${command}:dev`]).toBe(`tsx src/scripts/${entry}.ts`);
-      expect(existsSync(fileURLToPath(new URL(`../scripts/${entry}.ts`, import.meta.url)))).toBe(true);
+      expect(existsSync(fileURLToPath(new URL(`../scripts/${entry}.ts`, import.meta.url)))).toBe(
+        true,
+      );
     });
   }
 
